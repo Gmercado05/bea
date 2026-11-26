@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#170f23">
+  <meta name="description" content="Bea helps you compare after-dark walking routes and stay connected on the way.">
+  <title>Bea · Know before you go</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='bea.svg') }}" type="image/svg+xml">
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" type="button" data-view="plan" aria-label="Bea home">
+        <img src="{{ url_for('static', filename='bea.svg') }}" width="35" height="35" alt="">
+        <span>Bea</span>
+      </button>
+      <nav aria-label="Main navigation">
+        <button type="button" data-nav data-view="plan" aria-current="page"><span class="icon" data-icon="route" aria-hidden="true"></span> <span>Plan walk</span></button>
+        <button type="button" data-nav data-view="walk" hidden><span class="icon" data-icon="shield" aria-hidden="true"></span> <span>Active walk</span></button>
+        <button type="button" data-nav data-view="reports"><span class="icon" data-icon="flag" aria-hidden="true"></span> <span>Reports</span></button>
+      </nav>
+      <div class="header-tools">
+        <span class="demo-badge"><span></span> Demo mode</span>
+        <button id="reset" type="button" class="icon-button reset" aria-label="Reset demo" title="Reset demo"><span class="icon" data-icon="reset" aria-hidden="true"></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="shell">
+    <div class="intro">
+      <div>
+        <p class="eyebrow" id="eyebrow">UC Riverside · After dark</p>
+        <h1 id="page-title">Know before <em>you go.</em></h1>
+        <p class="intro-copy" id="page-description">Compare after-dark routes and stay connected on the walk home.</p>
+      </div>
+      <button class="scenario" id="scenario" type="button" title="Change the demo time">
+        <span class="scenario-icon icon" data-icon="moon" aria-hidden="true"></span>
+        <span><strong id="scenario-time">11:02 PM</strong><small>Riverside, CA</small></span>
+      </button>
+    </div>
+
+    <noscript><p class="notice">Enable JavaScript to use the interactive demo.</p></noscript>
+    <p id="error" class="notice error" role="alert" hidden></p>
+    <p class="sr-only" id="announcements" aria-live="polite"></p>
+
+    <div class="workspace">
+      <div class="sidebar">
+        <section id="plan-panel" class="panel" aria-labelledby="planner-title">
+          <div class="panel-head">
+            <h2 id="planner-title">Plan your walk</h2>
+            <button class="icon-button swap" id="swap" type="button" aria-label="Swap start and destination" title="Swap start and destination"><span class="icon" data-icon="swap" aria-hidden="true"></span></button>
+          </div>
+
+          <div class="endpoints">
+            <label class="location-field"><span class="endpoint start" aria-hidden="true"></span><span class="field-stack"><span id="origin-label">From</span><select id="origin" aria-labelledby="origin-label"></select></span></label>
+            <label class="location-field"><span class="endpoint end" aria-hidden="true"></span><span class="field-stack"><span id="destination-label">To</span><select id="destination" aria-labelledby="destination-label"></select></span></label>
+          </div>
+
+          <div class="route-heading"><h3>Route options</h3><span id="route-count"></span></div>
+          <div id="route-options" class="route-options" role="group" aria-label="Select a route"><p class="muted loading">Loading campus routes…</p></div>
+          <button class="primary wide" id="walk-setup" type="button" disabled><span class="icon" data-icon="walk" aria-hidden="true"></span> Start walk</button>
+        </section>
+
+        <section id="walk-panel" class="panel" aria-label="Walk status" hidden><div id="walk-content"></div></section>
+
+        <section id="reports-panel" class="panel" aria-labelledby="reports-title" hidden>
+          <div class="panel-head"><h2 id="reports-title">Community reports</h2><span class="count-pill" id="report-count"></span></div>
+          <p class="muted panel-copy">See what other walkers have shared along campus routes.</p>
+          <button id="new-report" class="primary wide" type="button"><span class="icon" data-icon="plus" aria-hidden="true"></span> Report a concern</button>
+          <div id="report-list" class="report-list" aria-label="Active community reports"></div>
+        </section>
+      </div>
+
+      <div class="map-column">
+        <section class="map-card" aria-label="Illustrative UC Riverside map">
+          <div class="map-stage" id="map-stage">
+            <canvas id="campus-map" role="img" aria-label="Illustrative map of available walking routes and community reports."></canvas>
+            <div class="map-area"><span class="icon" data-icon="map" aria-hidden="true"></span><span><strong>UC Riverside</strong><small>Campus demo map</small></span></div>
+            <div class="map-controls" aria-label="Map controls">
+              <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+              <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+              <button id="zoom-reset" type="button" aria-label="Reset map zoom"><span class="icon" data-icon="target" aria-hidden="true"></span></button>
+            </div>
+            <div id="map-tooltip" class="map-tooltip" hidden></div>
+            <span class="map-compass" aria-hidden="true"><span></span>N</span>
+          </div>
+          <div class="map-footer">
+            <div class="map-legend" id="map-legend">
+              <span><i class="legend-line"></i> Selected route</span>
+              <span><i class="legend-line other"></i> Alternate route</span>
+              <span><i class="legend-dot"></i> Community report</span>
+              <span hidden><i class="legend-line flagged"></i> Flagged stretch</span>
+            </div>
+            <button type="button" class="layer-toggle native-map-button" id="use-live-map">Use live GPS</button>
+            <button type="button" id="toggle-markers" class="layer-toggle" aria-pressed="true"><span class="icon" data-icon="layers" aria-hidden="true"></span> Map reports <span class="switch" aria-hidden="true"></span></button>
+          </div>
+        </section>
+        <section class="conditions panel" id="conditions" aria-label="Selected route conditions" hidden></section>
+      </div>
+    </div>
+    <footer class="site-footer"><span>Bea · UC Riverside prototype</span><span>Illustrative routes · Simulated alerts</span></footer>
+  </main>
+
+  <dialog id="setup-dialog" aria-labelledby="setup-title">
+    <form id="setup-form">
+      <div class="panel-head"><h2 id="setup-title">Set up your walk</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <p id="setup-summary" class="muted"></p>
+      <label class="dialog-field">Check-ins<select id="mode" name="mode"><option value="flagged">In flagged zones</option><option value="timed">Throughout the walk</option><option value="off">Off</option></select></label>
+      <p id="mode-hint" class="field-hint"></p>
+      <label class="dialog-field">Trusted contact<select id="contact" name="contact"></select></label>
+      <p class="field-hint">A missed check-in or an “I feel unsafe” tap creates a simulated alert.</p>
+      <p class="dialog-error error" role="alert" hidden></p>
+      <button class="primary wide" type="submit"><span class="icon" data-icon="walk" aria-hidden="true"></span> Begin walk</button>
+    </form>
+  </dialog>
+
+  <dialog id="report-dialog" aria-labelledby="new-report-title">
+    <form id="report-form">
+      <div class="panel-head"><h2 id="new-report-title">Report a concern</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <label class="dialog-field">Location<select id="report-segment" name="segment_id" required></select></label>
+      <label class="dialog-field">Concern<select id="report-category" name="category" required></select></label>
+      <label class="dialog-field">Details <span class="muted">(optional)</span><textarea name="note" rows="3" maxlength="280" placeholder="What should other walkers know?"></textarea></label>
+      <label class="dialog-field">Demo reporter<select id="reporter" name="reporter"></select></label>
+      <p class="field-hint" id="report-hint"></p>
+      <p class="dialog-error error" role="alert" hidden></p>
+      <button class="primary wide" type="submit">Submit report</button>
+    </form>
+  </dialog>
+
+  <dialog id="time-dialog" aria-labelledby="time-title">
+    <form id="time-form">
+      <div class="panel-head"><h2 id="time-title">Demo time</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <p class="muted">Compare conditions as businesses close for the night.</p>
+      <label class="dialog-field">Departure time<select id="hour" name="hour"><option value="21">9:00 PM</option><option value="23">11:02 PM</option><option value="1">1:00 AM</option></select></label>
+      <button class="primary wide" type="submit">Update time</button>
+    </form>
+  </dialog>
+
+  <dialog id="reset-dialog" aria-labelledby="reset-title">
+    <form id="reset-form">
+      <div class="panel-head"><h2 id="reset-title">Reset the demo?</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <p class="muted">This restores the sample reports and clears the current walk and alert preview.</p>
+      <p class="dialog-error error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" data-close class="secondary">Keep demo</button><button class="primary" type="submit">Reset demo</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <form id="help-form">
+      <div class="panel-head"><h2 id="help-title">Emergency assistance</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <p class="muted">Preview a 911 call in this demo.</p>
+      <p class="dialog-error error" role="alert" hidden></p>
+      <button class="primary wide" type="submit">Simulate call</button>
+    </form>
+  </dialog>
+</body>
+</html>
