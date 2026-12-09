@@ -112,7 +112,7 @@ class Repository:
         return result.lastrowid
 
     def mutate_walk(self, update):
-        """Read, update, and save the walk and its alert history as one operation."""
+        """Update the walk and its alerts in one transaction."""
         with self._connect(write=True) as connection:
             row = connection.execute("SELECT value FROM demo_state WHERE key = 'walk'").fetchone()
             current_json = row["value"] if row else None

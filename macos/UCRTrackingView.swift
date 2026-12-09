@@ -2,7 +2,7 @@ import AppKit
 import CoreLocation
 import MapKit
 
-/// Shows a live Apple map beside the investor walkthrough. Location stays in this view.
+/// Shows live routes and keeps device location in this view.
 final class UCRTrackingViewController: NSViewController, CLLocationManagerDelegate, MKMapViewDelegate {
     struct Place: Hashable {
         let id: String
@@ -13,6 +13,19 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         var coordinate: CLLocationCoordinate2D {
             CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
         }
+    }
+
+    struct ConditionReport: Equatable {
+        let id: String
+        let label: String
+        let progress: Double
+        let verified: Bool
+        let count: Int
+    }
+
+    struct ConditionRange: Equatable {
+        let start: Double
+        let end: Double
     }
 
     private struct Itinerary: Hashable {
@@ -70,7 +83,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
                 guard let first = section.first else { return nil }
                 if let last = points.last {
                     let separation = last.distance(to: first)
-                    // Adjacent legs can snap to slightly different points near a waypoint.
+                    // Apple Maps can place nearby leg endpoints slightly apart.
                     guard separation <= 20 else { return nil }
                     points.append(contentsOf: separation < 0.1 ? section.dropFirst() : section[...])
                 } else {
@@ -118,6 +131,10 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
             let radius = min(26, length * 0.08)
             let start = max(0, distance - radius)
             let end = min(length, distance + radius)
+            return segment(from: start, to: end)
+        }
+
+        func segment(from start: Double, to end: Double) -> MKPolyline {
             var section = [point(at: start)]
             section += zip(points, distances).compactMap { $0.1 > start && $0.1 < end ? $0.0 : nil }
             section.append(point(at: end))
@@ -161,6 +178,9 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
     private static let mint = NSColor(srgbRed: 0.57, green: 0.92, blue: 0.79, alpha: 1)
     private static let muted = NSColor(srgbRed: 0.76, green: 0.69, blue: 0.81, alpha: 1)
     private static let lavender = NSColor(srgbRed: 0.62, green: 0.40, blue: 0.93, alpha: 1)
+    private static let verifiedReport = NSColor(srgbRed: 1, green: 0.76, blue: 0.37, alpha: 1)
+    private static let unconfirmedReport = NSColor(srgbRed: 0.51, green: 0.68, blue: 0.91, alpha: 1)
+    private static let flaggedStroke = NSColor(srgbRed: 0.69, green: 0.22, blue: 0.44, alpha: 1)
 
     private let map = MKMapView()
     private let status = NSTextField(wrappingLabelWithString: "Location is off.")
@@ -175,6 +195,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
     private let incidentControls = NSStackView()
     private let simulationLegend = NSTextField(wrappingLabelWithString:
         "Simulated walker in purple · Live location in green")
+    private let conditionLegend = NSTextField(wrappingLabelWithString: "")
 
     private var manager: CLLocationManager?
     private var position: CLLocation?
@@ -194,6 +215,13 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
     private var renderedWalkerProgress: Double?
     private var walkerAnimation: Timer?
     private var incidentLine: MKPolyline?
+    private var conditionReports: [ConditionReport] = []
+    private var conditionRanges: [ConditionRange] = []
+    private var showsConditionReports = false
+    private var selectedConditionReportID: String?
+    private var pendingConditionFocusID: String?
+    private var conditionPins: [String: Pin] = [:]
+    private var conditionLines: [MKPolyline] = []
 
     override func loadView() {
         let root = NSView()
@@ -216,6 +244,9 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         incidentLabel.textColor = Self.muted
         simulationLegend.font = .systemFont(ofSize: 12)
         simulationLegend.textColor = Self.muted
+        conditionLegend.font = .systemFont(ofSize: 12)
+        conditionLegend.textColor = Self.muted
+        conditionLegend.isHidden = true
 
         incidentControls.addArrangedSubview(incidentLabel)
         incidentControls.addArrangedSubview(incidentChoice)
@@ -232,7 +263,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         map.layer?.masksToBounds = true
         showCampus()
 
-        let elements = [title, status, map, simulationLegend, incidentControls, center, route, routeStatus]
+        let elements = [title, status, map, simulationLegend, conditionLegend, incidentControls, center, route, routeStatus]
         let content = NSStackView(views: elements)
         content.orientation = .vertical
         content.alignment = .leading
@@ -246,7 +277,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -13),
             map.heightAnchor.constraint(greaterThanOrEqualToConstant: 205),
         ] + elements.map { $0.widthAnchor.constraint(equalTo: content.widthAnchor) })
-        // Let the map absorb changes in window height while the labels and buttons remain readable.
+        // Resize the map first to keep the controls readable.
         map.setContentHuggingPriority(.defaultLow, for: .vertical)
         map.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         updateControls()
@@ -283,6 +314,11 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         cachedPlans.removeAll()
         walkerProgress = nil
         incidentProgress = nil
+        conditionReports = []
+        conditionRanges = []
+        showsConditionReports = false
+        selectedConditionReportID = nil
+        pendingConditionFocusID = nil
         guard isViewLoaded else { return }
         clearPosition()
         clearRoute()
@@ -291,6 +327,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         routeStatus.stringValue = "Live directions from Apple Maps."
         updateControls()
         updateSimulationControls()
+        updateConditionLegend()
     }
 
     private func stopLocation() {
@@ -483,7 +520,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         calculate(itinerary, isPlan: false)
     }
 
-    /// Draws one continuous Apple Maps route through the selected campus waypoints.
+    /// Draws a continuous route through the selected campus waypoints.
     func setDemoRoute(start: Place, destination: Place, waypoints: [Place] = [], name: String? = nil) {
         _ = view
         let itinerary = Itinerary(start: start, destination: destination, waypoints: waypoints, name: name)
@@ -500,7 +537,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
             return
         }
 
-        // Coalesce rapid changes to the start and destination before sending a request.
+        // Wait for the selection to settle before asking for directions.
         plannedRouteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             guard let self, self.plannedRoute == itinerary else { return }
             self.plannedRouteTimer = nil
@@ -523,6 +560,86 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
             updateIncident()
         }
         updateSimulationControls()
+    }
+
+    /// Place sample conditions along the displayed route.
+    func setConditionOverlays(reports: [ConditionReport], flagged: [ConditionRange],
+                              selectedReportID: String?, showReports: Bool) {
+        _ = view
+        let oldSelection = selectedConditionReportID
+        let reportsWereVisible = showsConditionReports
+        let previousReport = conditionReports.first { $0.id == oldSelection }
+        let nextReport = reports.first { $0.id == selectedReportID }
+        let reportContentChanged = conditionReports != reports || showsConditionReports != showReports
+        let flagsChanged = conditionRanges != flagged
+        guard reportContentChanged || flagsChanged || oldSelection != selectedReportID else { return }
+        conditionReports = reports
+        conditionRanges = flagged
+        showsConditionReports = showReports
+        selectedConditionReportID = selectedReportID
+        if oldSelection != selectedReportID || previousReport != nextReport || (!reportsWereVisible && showReports) {
+            pendingConditionFocusID = selectedReportID
+        }
+        if !showReports { pendingConditionFocusID = nil }
+
+        if reportContentChanged { updateReportPins() }
+        if flagsChanged { updateConditionBands() }
+        if let oldSelection, oldSelection != selectedReportID, let pin = conditionPins[oldSelection] {
+            map.deselectAnnotation(pin, animated: false)
+        }
+        showSelectedConditionReport()
+        updateConditionLegend()
+    }
+
+    private func updateReportPins() {
+        map.removeAnnotations(Array(conditionPins.values))
+        conditionPins.removeAll()
+        guard showsConditionReports, let routeGeometry else { return }
+
+        for report in conditionReports {
+            guard let progress = normalized(report.progress), conditionPins[report.id] == nil else { continue }
+            let pin = Pin(report.verified ? .verifiedReport : .unconfirmedReport)
+            pin.title = "Demo report · \(report.label)"
+            let confirmation = report.verified ? "Verified" : "Unconfirmed"
+            let noun = report.count == 1 ? "report" : "reports"
+            pin.subtitle = "\(confirmation) · \(report.count) independent \(noun)"
+            pin.coordinate = routeGeometry.point(at: progress * routeGeometry.length).coordinate
+            conditionPins[report.id] = pin
+        }
+        map.addAnnotations(Array(conditionPins.values))
+    }
+
+    private func updateConditionBands() {
+        map.removeOverlays(conditionLines)
+        conditionLines.removeAll()
+        guard let routeGeometry else { return }
+
+        conditionLines = conditionRanges.compactMap { range in
+            guard let start = normalized(range.start), let end = normalized(range.end), start < end else { return nil }
+            return routeGeometry.segment(from: start * routeGeometry.length, to: end * routeGeometry.length)
+        }
+        if let incidentLine {
+            for line in conditionLines { map.insertOverlay(line, below: incidentLine) }
+        } else {
+            map.addOverlays(conditionLines, level: .aboveRoads)
+        }
+    }
+
+    private func showSelectedConditionReport() {
+        guard let id = pendingConditionFocusID, id == selectedConditionReportID,
+              let pin = conditionPins[id] else { return }
+        pendingConditionFocusID = nil
+        followDevice = false
+        map.setCenter(pin.coordinate, animated: true)
+        map.selectAnnotation(pin, animated: true)
+    }
+
+    private func updateConditionLegend() {
+        var entries: [String] = []
+        if !conditionPins.isEmpty { entries.append("Demo reports · gold verified · blue unconfirmed") }
+        if !conditionLines.isEmpty { entries.append("Flagged demo stretches in dashed pink") }
+        conditionLegend.stringValue = entries.joined(separator: " · ")
+        conditionLegend.isHidden = entries.isEmpty
     }
 
     private func normalized(_ progress: Double?) -> Double? {
@@ -639,9 +756,13 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         displayedRoute = line
         routeGeometry = isPlan ? RouteGeometry(line: line) : nil
         map.addOverlay(line, level: .aboveRoads)
+        updateConditionBands()
+        updateReportPins()
         updateWalker()
         updateIncident()
         focus(on: line)
+        showSelectedConditionReport()
+        updateConditionLegend()
         let minutes = max(1, Int((result.expectedTravelTime / 60).rounded()))
         let title = isPlan ? itinerary.description : itinerary.start.id == "device" ? "To UCR Bell Tower" : "UCR walking preview"
         completeRoute("\(title)\n\(minutes) min walk · Apple Maps")
@@ -679,8 +800,11 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         walkerAnimation = nil
         renderedWalkerProgress = nil
         incidentLine = nil
+        conditionLines.removeAll()
+        conditionPins.removeAll()
         map.removeOverlays(map.overlays)
         map.removeAnnotations(map.annotations.filter { $0 !== devicePin })
+        updateConditionLegend()
     }
 
     private func addPin(_ kind: Pin.Kind, for place: Place) {
@@ -712,6 +836,12 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
             tint = chosenIncident?.color ?? Self.coral
             icon = chosenIncident?.icon ?? "exclamationmark.triangle.fill"
             marker.centerOffset = CGPoint(x: 17, y: -9)
+        case .verifiedReport, .unconfirmedReport:
+            let verified = pin.kind == .verifiedReport
+            tint = verified ? Self.verifiedReport : Self.unconfirmedReport
+            icon = verified ? "checkmark" : "exclamationmark"
+            marker.displayPriority = .defaultHigh
+            marker.centerOffset = CGPoint(x: -13, y: -4)
         case .start, .destination:
             tint = Self.coral
             icon = "mappin"
@@ -726,9 +856,18 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
         guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
         let renderer = MKPolylineRenderer(polyline: line)
         let isIncident = line === incidentLine
-        renderer.strokeColor = isIncident ? chosenIncident?.color ?? Self.coral : Self.coral
-        renderer.lineWidth = isIncident ? 7 : 5
-        if isIncident { renderer.lineDashPattern = [4, 4] }
+        if isIncident {
+            renderer.strokeColor = chosenIncident?.color ?? Self.coral
+            renderer.lineWidth = 7
+            renderer.lineDashPattern = [4, 4]
+        } else if conditionLines.contains(where: { $0 === line }) {
+            renderer.strokeColor = Self.flaggedStroke
+            renderer.lineWidth = 8
+            renderer.lineDashPattern = [6, 5]
+        } else {
+            renderer.strokeColor = Self.coral
+            renderer.lineWidth = 5
+        }
         renderer.lineCap = .round
         renderer.lineJoin = .round
         return renderer
@@ -737,7 +876,7 @@ final class UCRTrackingViewController: NSViewController, CLLocationManagerDelega
 
 private final class Pin: MKPointAnnotation {
     enum Kind: String {
-        case device, start, destination, walker, incident
+        case device, start, destination, walker, incident, verifiedReport, unconfirmedReport
     }
 
     let kind: Kind

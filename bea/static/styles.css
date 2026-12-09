@@ -279,3 +279,23 @@ dialog form > .muted, dialog form > .primary { margin-top: 8px; }
 .live-alert-location { display: none; }
 [data-live-map] .live-alert-location { display: block; }
 [data-live-map] .condition-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.routing-policy { margin: 0 0 8px; }
+.report-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.report-tools > button { flex: 1; }
+.checkbox-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: .88rem; color: var(--muted); }
+.checkbox-row input { accent-color: var(--mint); margin: 3px 0 0; }
+.report-impact { margin-top: 10px; padding: 10px; border: 1px solid #6eaa9c; border-radius: 9px; background: #242c39; }
+.report-impact h3 { margin: 0 0 4px; color: var(--mint); }
+.report-impact p { color: var(--muted); font-size: .84rem; margin: 4px 0; }
+.report-impact button { margin-top: 6px; }
+#outage-example, #generate-code, #verification-code-step button { margin-top: 9px; }
+.verification-inbox { margin: 10px 0 0; }
+.dialog-field input { display: block; width: 100%; margin-top: 4px; background: var(--field); color: var(--ink); border: 1px solid #624b75; padding: 8px 9px; border-radius: 8px; }
+.condition-breakdown { margin-top: 6px; color: var(--muted); font-size: .8rem; }
+.condition-breakdown summary { cursor: pointer; }
+.condition-breakdown ul { margin: 5px 0 2px; padding-left: 1rem; }
+.condition-breakdown li + li { margin-top: 4px; }
+
+.route-time-demo { display: none; }
+[data-live-map] .route-time-demo { display: inline; color: var(--muted); font-size: .72rem; font-weight: 600; }

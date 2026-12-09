@@ -1,48 +1,62 @@
 # Bea · Know before you go
 
-Bea is a local investor demo of after-dark walking around UC Riverside. The investor scenario uses an illustrative campus map, route conditions, and contacts. Contact alerts and the emergency-call preview run entirely inside the demo. Once Flask and its dependencies are installed, the demo works offline.
+Bea is a walking navigation prototype built for CS 175 at UC Riverside. It helps students compare routes after dark using sample information about lighting, foot traffic, open businesses, and community reports. The demo also shows how a walker can check in and how Bea would alert a trusted contact.
 
-## Open the Mac app
+## Run the Mac app
 
-From a source checkout, build the Mac demo with `./macos/build-app.sh`, then double-click `Bea.app` in Finder. The build targets Apple silicon Macs running macOS 13 or later and bundles the Python runtime and Flask.
+The Mac app supports Apple silicon Macs running macOS 13 or later. To build it from the source code, install the Xcode Command Line Tools and Python 3.9 or newer. Open Terminal in the project folder and run these commands.
 
-- **Investor Demo** opens the offline UCR scenario. Click **Use live GPS** in the upper-right corner or under the campus illustration. The Apple map takes the place of the illustration and stays open through Plan walk, Active walk, and Reports. In **Plan walk**, choose the starting point, destination, and route card. The live map draws the selected walking path using Apple Maps directions through campus waypoints. The map shows the route and estimated walking time. If macOS prompts you, allow location access to see your position marker. Walking directions between two campus locations work without location permission. Click **Back to demo map** to restore the campus illustration and stop location updates.
-- The **Live GPS** tab is a full-window map. It uses macOS Location Services for your approximate position and Apple MapKit for walking directions. It uses no API key. Click **Use my location** and allow access, then enter a nearby destination. Click **Preview UCR route** to show an Apple Maps walking route without granting access to your location. Live directions require an internet connection. macOS can estimate a Mac’s position from nearby Wi-Fi networks.
+```sh
+./macos/build-app.sh
+open Bea.app
+```
 
-Desktop demo state is stored at `~/Library/Application Support/Bea/bea.sqlite3`. The app requests location when you choose **Use live GPS** or **Use my location**. Live location updates are displayed in the app and are omitted from the demo database. The Apple map and walking directions require internet access. The displayed Apple Maps route uses real campus locations. Bea’s route scores, check-ins, and contact alerts use the simulated walk.
+Choose **Investor Demo** to use the route planner, walking simulation, and reports. This mode works offline with the campus illustration. Select **Use live GPS** to show walking routes and estimated travel times from Apple Maps. Apple Maps needs an internet connection. Allow location access if you want Bea to display your approximate position. Select **Back to demo map** to return to the illustration and stop location updates.
+
+The **Live GPS** tab opens a full window map. Choose **Use my location** to show your position and get directions to a nearby destination. Choose **Preview UCR route** to show a campus route without sharing your position.
 
 ## Run in a browser
 
-Open `Run Bea.command` in Finder and keep its Terminal window open. The first launch uses Python 3.9 or newer to install Flask if needed, then opens [http://127.0.0.1:5175](http://127.0.0.1:5175) in your default browser. This launcher opens the offline investor demo.
-
-If that port is already in use, run `BEA_PORT=5176 ./Run\ Bea.command` from this folder. Press Ctrl+C in the Terminal window to stop it.
-
-## Investor walkthrough
-
-1. If presenting at UCR, connect to Wi-Fi, open **Investor Demo**, and click **Use live GPS** to show your approximate position on the Apple map while using the demo controls. You can run the entire walkthrough with the live map closed.
-2. Use the reset icon next to the **Demo mode** badge and confirm **Reset demo** before presenting. Bea opens at **11:02 PM** with **UCR Science Labs** as the start and **Canyon Crest Bus Stop** as the destination.
-3. Compare **University Avenue** (11 min) with **Campus Shortcut** (8 min). Select each route to see its score, lighting, foot traffic, open businesses, and flagged stretches. **Back to demo map** shows the illustrated route paths. You can also change the departure time. With the live map open, choose a different route card to redraw the Apple Maps path and update its walking time.
-4. To animate the walk on Apple Maps, choose **Use live GPS**, then select **Campus Shortcut**. Choose **Poor lighting** or **Sidewalk obstruction** in the live map panel. Click **Start walk**, keep **In flagged zones**, then click **Begin walk** and **Play demo walk**. The simulated walker moves along the real route and pauses at the check-in. Click **I’m okay** and play again to continue, or use **Simulate missed check-in** to show the sample alert to Maria.
-5. Open **Reports**. The **Campus Walkway** streetlight outage starts at two reports. Click **Report a concern** and submit using the preselected location, category, and demo reporter. The third independent report verifies the concern. Go back to **Plan walk** and compare the shortcut’s updated score and flagged stretches.
-
-The walk advances on a timer while the page is open. **Play demo walk** speeds up the timer, and **Pause demo playback** returns it to normal speed. Map pins for the walker and hazard are simulated. Changing the displayed hazard lets you show either example, and the selected walk’s check-in mode controls when Bea prompts you. Walks and reports persist in SQLite across reloads. **Reset demo** restores the original scenario.
-
-## Project structure
-
-| Layer | Location | Responsibility |
-| --- | --- | --- |
-| Interface | `bea/__init__.py`, `bea/templates/`, `bea/static/` | Flask endpoints, screens, and interactive map |
-| Engine | `bea/engine.py` | Route ranking, condition scoring, report verification, check-ins, and alert simulation |
-| Data | `bea/data/` | Sample campus data and SQLite persistence |
-| macOS shell | `macos/` | Native window and location view, embedded Flask launcher, and app build script |
-| Integration tests | `tests/test_demo.py` | Route, report, persistence, check-in, alert, and reset flows |
-
-From this folder, run the automated tests with
+The browser version uses the campus illustration. From the project folder, run the launcher. It creates a Python environment and installs Flask if needed.
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
+./Run\ Bea.command
 ```
 
-## Rebuild the Mac app
+The launcher opens your browser at [http://127.0.0.1:5175](http://127.0.0.1:5175). If that port is already in use, choose a different one with this command.
 
-On an Apple silicon Mac with the Xcode Command Line Tools and Python 3.9 or newer installed, run `./macos/build-app.sh` from this folder. The build downloads Flask and PyInstaller, bundles the local server, and ad-hoc signs `Bea.app` for a local demo.
+```sh
+BEA_PORT=5176 ./Run\ Bea.command
+```
+
+Keep Terminal open while you use Bea. Press **Control+C** in Terminal to stop it.
+
+## Try the demo
+
+1. Use the reset icon beside **Demo mode** and confirm **Reset demo**. Bea starts at **11:02 PM** with **UCR Science Labs** as the starting point and **Canyon Crest Bus Stop** as the destination.
+2. Compare **University Avenue**, **Library Walk**, and **Campus Shortcut**. The route cards show sample scores based on conditions along the path. The departure time picker lets you see how those scores change during the day. Choose **University Village · Off campus** to try a route beyond campus.
+3. Select **Campus Shortcut** and click **Start walk**. Keep **In flagged zones**, choose a trusted contact, and decide whether to include your last demo location in the preview. Click **Begin walk**, then **Play demo walk**. Watch the simulated walker pause when Bea asks if they are okay.
+4. Use the control that simulates a missed check in. Click **View trusted contact message** to see what the contact would receive. The preview includes a link to the simulated location when location sharing is on. **I feel unsafe** also creates a preview message.
+5. Click **I’ve arrived**, then open **Reports** and choose **Try the outage verification example**. Submit the report. The third independent report flags the stretch, lowers the University Avenue score, and makes **Library Walk** the recommended route.
+6. Use **Verify demo school email** to try the sample student verification process. Open **Campus view** to see anonymous counts and filter reports by verification status or streetlight outages.
+
+Bea saves demo walks and reports in SQLite. **Reset demo** restores the sample reports and clears the current walk and demo verification session. The Mac can display your live position during a session. Bea uses sample condition scores and simulates school verification, messages, and emergency calls.
+
+## Where the code lives
+
+1. **Web interface.** The route planner, active walk, and reports screens are in `bea/templates/index.html`. The `bea/static/` folder contains JavaScript and styles for those screens, the illustrated map, and both preview windows.
+2. **Flask API.** The routes in `bea/__init__.py` handle requests from the interface and connect them to the Python engine.
+3. **Routing and walk logic.** The engine in `bea/engine.py` ranks routes, processes report evidence, runs the walking simulation, and creates demo alerts.
+4. **Data and storage.** The campus graph and sample reports are in `bea/data/campus.py`. The SQLite code in `bea/data/repository.py` stores reports and walk state.
+5. **Mac app.** The `macos/` folder contains the window, the Apple Maps views, campus coordinates, and the build script. `macos/App.swift` opens the local Flask app and passes route selections to the native map.
+6. **Tests.** The integration tests in `tests/test_demo.py` cover route rankings, report verification, playback, alerts, and location sharing.
+
+## Run the tests
+
+Run the following commands from the project folder.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -s tests -v
+```

@@ -1,8 +1,12 @@
-/// Apple Maps points corresponding to the investor demo's selectable campus places.
+/// Apple Maps coordinates for places in the demo.
 enum LiveCampusPlaces {
     private typealias Place = UCRTrackingViewController.Place
 
     private static let places: [String: Place] = [
+        "university_village": Place(
+            id: "university_village", name: "University Village · Off campus",
+            latitude: 33.9769056, longitude: -117.3376965
+        ),
         "science_labs": Place(
             id: "science_labs", name: "Science Laboratories 1", latitude: 33.9739382, longitude: -117.3261887
         ),

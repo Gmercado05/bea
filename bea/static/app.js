@@ -1,4 +1,6 @@
 import { CampusMap } from "./map.js";
+import { showContactPreview } from "./contact-preview.js";
+import { showCampusPreview } from "./campus-preview.js";
 
 const icons = {
   route: '<circle cx="6" cy="18" r="2"/><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/><circle cx="18" cy="6" r="2"/>',
@@ -32,6 +34,7 @@ const state = {
   reports: [],
   selected: null,
   reportId: null,
+  reportImpact: null,
   markers: true,
   walk: null,
   hour: 23,
@@ -132,24 +135,36 @@ function selectedRoute() {
 
 let lastLiveMapState = null;
 
-function simulatedIncident(route) {
-  if (!route) return null;
-  const segmentMinutes = route.segments.map(id => state.catalog.segments[id].minutes);
-  const firstFlag = route.segments.findIndex(id => route.flags.includes(id));
-  if (firstFlag < 0) return 0.55;
-
-  const minutesToFlag = segmentMinutes.slice(0, firstFlag).reduce((sum, value) => sum + value, 0);
-  const totalMinutes = segmentMinutes.reduce((sum, value) => sum + value, 0);
-  return Number((minutesToFlag / totalMinutes).toFixed(4));
+function routeSections(route) {
+  const total = route.segments.reduce((sum, id) => sum + state.catalog.segments[id].minutes, 0);
+  let elapsed = 0;
+  return route.segments.map(id => {
+    const start = elapsed / total;
+    elapsed += state.catalog.segments[id].minutes;
+    return { id, start, end: Math.min(1, elapsed / total) };
+  });
 }
 
 function syncLiveRoute(origin, destination, route, walk) {
   const bridge = window.webkit?.messageHandlers?.setLiveRoute;
   if (!bridge || !route || !origin || !destination || origin === destination) return;
   const progress = walk && walk.status !== "ended" ? walk.prompt?.progress ?? walk.progress : null;
+  const sections = routeSections(route);
+  const flagged = sections.filter(section => route.flags.includes(section.id));
+  const sectionsById = new Map(sections.map(section => [section.id, section]));
+  const reports = state.reports.flatMap(report => {
+    const section = sectionsById.get(report.segment_id);
+    if (!section) return [];
+    return [{
+      id: report.id, label: report.label, verified: report.verified, count: report.count,
+      progress: (section.start + section.end) / 2,
+    }];
+  });
   const update = {
-    origin, destination, segments: route.segments, routeName: route.name,
-    incidentProgress: simulatedIncident(route), progress,
+    origin, destination, segments: route.segments, routeName: route.name, progress,
+    incidentProgress: flagged[0]?.start ?? 0.55,
+    flagged: flagged.map(({ start, end }) => ({ start, end })),
+    reports, showReports: state.markers, selectedReportID: state.reportId,
   };
   const signature = JSON.stringify(update);
   if (signature === lastLiveMapState) return;
@@ -163,16 +178,19 @@ function renderMap() {
   const route = walk?.route || (inPlan ? selectedRoute() : null);
   const origin = walk?.origin || (inPlan && $("origin").value);
   const destination = walk?.destination || (inPlan && $("destination").value);
-  const liveWalk = walk || (state.view === "reports" && isWalking() ? state.walk : null);
+  const focusedReport = state.view === "reports" && state.reports.find(item => item.id === state.reportId);
+  const reportRoute = focusedReport && state.routes.find(candidate => candidate.segments.includes(focusedReport.segment_id));
+  const liveWalk = walk || (state.view === "reports" && !reportRoute && isWalking() ? state.walk : null);
   const liveOrigin = liveWalk?.origin || $("origin").value;
   const liveDestination = liveWalk?.destination || $("destination").value;
-  syncLiveRoute(liveOrigin, liveDestination, liveWalk?.route || selectedRoute(), liveWalk);
+  syncLiveRoute(liveOrigin, liveDestination, liveWalk?.route || reportRoute || selectedRoute(), liveWalk);
   const report = state.markers && state.reports.find(item => item.id === state.reportId);
   $("map-tooltip").hidden = !report;
   $("map-tooltip").textContent = report
     ? report.label + " · " + report.segment_name + " · " + (report.verified ? "Verified" : "Unconfirmed")
     : "";
   $("toggle-markers").setAttribute("aria-pressed", String(state.markers));
+  $("report-layer").checked = state.markers;
   $("map-legend").children[0].hidden = !route;
   $("map-legend").children[1].hidden = !inPlan || state.routes.length < 2;
   $("map-legend").children[2].hidden = !state.markers;
@@ -193,18 +211,32 @@ function renderMap() {
       [["Lighting", route.lighting + "/100"], ["Foot traffic", route.foot_traffic + "/100"],
         ["Open businesses", route.open_businesses], ["Flagged stretches", route.flags.length]]
         .map(([label, value]) => "<div><span>" + label + "</span><strong>" + value + "</strong></div>").join("") +
-      '</div>';
+      '</div>' + conditionBreakdown(route);
   }
 }
 
+function conditionBreakdown(route) {
+  const stretches = route.segment_conditions || [];
+  const flagged = stretches.filter(segment => route.flags.includes(segment.id));
+  if (!flagged.length) return "";
+  const rows = flagged.map(segment => {
+    const name = escapeHtml(state.catalog.segments[segment.id].name);
+    const cause = segment.verified_reports
+      ? segment.verified_reports + (segment.verified_reports === 1 ? " verified demo concern" : " verified demo concerns")
+      : "low sample conditions";
+    return '<li>' + name + ' · ' + segment.score + '/100 · ' + cause + '</li>';
+  });
+  return '<details class="condition-breakdown"><summary>Why these stretches are flagged</summary><ul>' + rows.join("") + '</ul></details>';
+}
+
 function routeButton(route) {
-  const status = route.recommended ? "Highest rated" : route.quickest ? "Quickest" : "Alternate";
+  const status = route.recommended ? "Recommended" : route.quickest ? "Quickest" : "Alternate";
   const pressed = route.id === state.selected;
   return '<button type="button" class="route-card" aria-pressed="' + pressed + '" data-route="' + escapeHtml(route.id) +
     '"><span class="route-line"><span class="route-radio"></span><strong class="route-name">' + escapeHtml(route.name) +
-    '</strong><span class="route-minutes">' + route.minutes + ' min</span></span><span class="route-detail">' +
+    '</strong><span class="route-minutes">' + route.minutes + ' min<span class="route-time-demo"> sample</span></span></span><span class="route-detail">' +
     '<span class="' + (route.recommended ? 'route-recommended' : '') + '">' + status + '</span><span aria-hidden="true">·</span>' +
-    '<span class="score">' + route.score + '/100 conditions</span></span></button>';
+    '<span class="score">' + route.score + '/100 demo conditions</span></span></button>';
 }
 
 function renderRoutes() {
@@ -245,6 +277,9 @@ function formatDuration(seconds) {
 
 function renderReports() {
   $("report-count").textContent = state.reports.length + " active";
+  const example = state.reports.find(report => report.segment_id === "university_east" && report.category === "streetlight_outage");
+  $("outage-example").hidden = !example || example.verified;
+  renderReportImpact();
   const card = report => {
     const evidence = report.verified ? report.count + " independent reports" : report.count + " of 3 to verify";
     const hours = Math.max(1, Math.ceil((report.expires_at * 1000 - Date.now()) / 3600000));
@@ -257,6 +292,28 @@ function renderReports() {
   };
   $("report-list").innerHTML = state.reports.map(card).join("") ||
     '<p class="muted">No active reports in this area.</p>';
+}
+
+function renderReportImpact() {
+  const element = $("report-impact");
+  const impact = state.reportImpact;
+  element.hidden = !impact;
+  if (!impact) return;
+  const recommendation = impact.recommended;
+  const changed = recommendation && impact.priorRecommendation !== recommendation.id;
+  const formerRoute = state.routes.find(route => route.id === impact.priorRecommendation);
+  const reason = formerRoute && recommendation && formerRoute.flags.length > recommendation.flags.length
+    ? " because it has fewer flagged stretches."
+    : " based on the updated route conditions.";
+  const result = changed ? "Bea now recommends " + recommendation.name + reason
+    : recommendation ? "Bea recommends " + recommendation.name + " for these endpoints." : "";
+  element.innerHTML = '<h3>Verified demo report</h3><p>' + escapeHtml(impact.segment) +
+    ' is now flagged in route planning.</p>' + impact.changes.map(change =>
+      '<p><strong>' + escapeHtml(change.name) + '</strong> · Condition score ' +
+      change.before + ' → ' + change.after + '</p>').join("") +
+    (result ? '<p>' + escapeHtml(result) + '</p>' : "") +
+    (changed ? '<button type="button" class="secondary wide" data-recommend>Use ' +
+      escapeHtml(recommendation.name) + '</button>' : '');
 }
 
 function selectReport(id) {
@@ -272,6 +329,7 @@ function renderWalk() {
   const walk = state.walk;
   if (!walk) return;
   const latestAlert = walk.alerts.at(-1);
+  const contactAlert = [...walk.alerts].reverse().find(alert => alert.kind === "contact");
   const key = [walk.id, walk.status, walk.last_check_in, walk.alerts.length, walk.seconds_until_check_in === null].join("|");
   const root = $("walk-content");
   if (key !== walkRenderKey) {
@@ -290,7 +348,9 @@ function renderWalk() {
     } else if (active) {
       let detail = walk.mode === "off" ? "Automatic check-ins are off for this walk." : "No more automatic check-ins on this route.";
       if (walk.seconds_until_check_in !== null) {
-        detail = 'Next check-in in <strong id="check-timer"></strong>.';
+        const ahead = walk.upcoming_flag && state.catalog.segments[walk.upcoming_flag]?.name;
+        detail = (ahead ? "Flagged stretch ahead at " + escapeHtml(ahead) + ". " : "") +
+          'Next check-in in <strong id="check-timer"></strong>.';
       }
       checkIn = '<div class="walk-message"><h3>' + (walk.last_check_in ? "Check-in confirmed" : "Walk check-ins") +
         '</h3><p>' + detail + '</p></div>';
@@ -298,7 +358,7 @@ function renderWalk() {
     const alert = latestAlert ? '<div class="alert-preview"><h3>' +
       (latestAlert.kind === "contact" ? "Simulated alert to " + escapeHtml(latestAlert.recipient) : "Simulated call to 911") +
       '</h3><p>' + escapeHtml(latestAlert.message) + '</p>' +
-      (latestAlert.kind === "contact" ? '<p class="alert-location simulated-alert-pin">The demo map pin marks the shared location.</p><p class="alert-location live-alert-location">This alert uses the simulated walk location.</p>' : '') +
+      (contactAlert ? button("contact-preview", "View trusted contact message", "secondary wide") : "") +
       (walk.alerts.length > 1 ? '<p class="alert-location">' + walk.alerts.length + ' simulated alerts in this walk</p>' : '') +
       '</div>' : '';
     const advance = walk.prompt ? "Simulate missed check-in" : walk.seconds_until_check_in === null ? "Simulate arrival" : "Advance to check-in";
@@ -310,11 +370,13 @@ function renderWalk() {
       '<div class="walk-meta"><span>' + icon("contact") + " " + escapeHtml(walk.contact_name) + '</span><span>' +
       icon("clock") + " " + MODES[walk.mode] + '</span></div>' + checkIn + alert +
       (active ? '<div class="walk-actions">' + button("unsafe", "I feel unsafe", "danger") +
-         button("help", "Emergency call", "secondary") + button("arrive", "I’ve arrived", "secondary wide") + '</div>' +
+         button("emergency", "Simulate 911 call", "secondary") + button("arrive", "I’ve arrived", "secondary wide") + '</div>' +
          '<div class="presenter"><h3>Demo controls</h3><p>Play at demo speed or skip ahead.</p>' +
          (walk.prompt ? "" : button("playback", "Play demo walk", "secondary wide")) +
          button("advance", advance, "secondary wide") + '</div>' + button("end", "End walk", "exit-link")
-       : '<div class="walk-actions">' + button("plan", "Plan another walk", "primary wide") + '</div>');
+       : '<div class="walk-actions">' +
+         (walk.status === "arrived" ? button("report-after-walk", "Report a concern from this walk", "primary wide") : "") +
+         button("plan", "Plan another walk", "secondary wide") + '</div>');
     if (focused) {
       (root.querySelector('[data-action="' + focused + '"]') || $("walk-title")).focus({ preventScroll: true });
     }
@@ -435,7 +497,7 @@ function restorePlanner() {
   state.hour = state.catalog.default_hour;
   state.selected = null;
   state.markers = true;
-  $("scenario-time").textContent = TIMES[state.hour];
+  $("scenario-time").textContent = scenarioTime(state.hour);
   updatePlaceChoices();
 }
 
@@ -447,6 +509,7 @@ function bindEvents() {
   document.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => button.closest("dialog").close()));
   const replan = () => {
     showError(null);
+    state.reportImpact = null;
     state.selected = null;
     updatePlaceChoices();
     loadRoutes();
@@ -474,6 +537,17 @@ function bindEvents() {
     state.markers = !state.markers;
     renderMap();
   });
+  $("report-layer").addEventListener("change", event => {
+    state.markers = event.target.checked;
+    renderMap();
+  });
+  $("campus-preview").addEventListener("click", () => showCampusPreview(state.reports, state.catalog));
+  $("report-impact").addEventListener("click", event => {
+    if (!event.target.closest("[data-recommend]") || !state.reportImpact?.recommended) return;
+    state.selected = state.reportImpact.recommended.id;
+    setView("plan", true);
+    renderRoutes();
+  });
   const zoom = factor => {
     const current = map.setZoom(factor);
     $("zoom-in").disabled = current >= 1.95;
@@ -492,6 +566,7 @@ function bindEvents() {
     const route = selectedRoute();
     if (!route) return;
     $("mode").value = "flagged";
+    $("share-location").checked = true;
     $("setup-summary").textContent = route.name + " · " + route.minutes + " min";
     refreshHints();
     openDialog("setup-dialog");
@@ -504,6 +579,7 @@ function bindEvents() {
       const { walk } = await request("/api/walk", {
         origin: $("origin").value, destination: $("destination").value, route_id: state.selected,
         mode: $("mode").value, contact: $("contact").value, hour: state.hour,
+        share_location: $("share-location").checked,
       });
       $("setup-dialog").close();
       setWalk(walk);
@@ -520,34 +596,67 @@ function bindEvents() {
       return;
     }
     setWalkPlayback(false);
-    if (action === "help") return openDialog("help-dialog");
+    if (action === "contact-preview") {
+      const walk = state.walk;
+      const alert = [...walk.alerts].reverse().find(candidate => candidate.kind === "contact");
+      if (alert) showContactPreview({
+        alert, walk,
+        locationName: alert.location_name || (alert.point ? walk.route.name : null),
+        destinationName: state.catalog.nodes[walk.destination].name,
+      });
+      return;
+    }
+    if (action === "report-after-walk") {
+      const route = state.walk.route;
+      setView("reports", true);
+      showReportForm(route.flags[0] || route.segments.at(-1), "poor_lighting");
+      return;
+    }
     submit(null, async () => {
       const { walk } = await request("/api/walk/action", { action });
       setWalk(walk);
     });
   });
-  $("help-form").addEventListener("submit", event => {
-    event.preventDefault();
-    submit(event.currentTarget, async () => {
-      const { walk } = await request("/api/walk/action", { action: "emergency" });
-      $("help-dialog").close();
-      setWalk(walk);
+  $("new-report").addEventListener("click", () => showReportForm());
+  $("outage-example").addEventListener("click", () => showReportForm("university_east", "streetlight_outage"));
+  $("verify-campus").addEventListener("click", () => {
+    $("verification-form").reset();
+    $("verification-email").value = state.catalog.demo_student_email;
+    $("verification-inbox").hidden = true;
+    $("verification-code-step").hidden = true;
+    $("verification-code").disabled = true;
+    openDialog("verification-dialog");
+  });
+  $("generate-code").addEventListener("click", () => {
+    submit($("verification-form"), async () => {
+      const { preview_code } = await request("/api/demo/verification/start", { email: $("verification-email").value });
+      $("verification-inbox").textContent = "Demo inbox · " + preview_code;
+      $("verification-inbox").hidden = false;
+      $("verification-code-step").hidden = false;
+      $("verification-code").disabled = false;
+      $("verification-code").value = "";
+      $("verification-code").focus();
     });
   });
-  $("new-report").addEventListener("click", () => {
-    $("report-form").reset();
-    $("report-segment").value = REPORT_DEFAULTS.segment;
-    $("report-category").value = REPORT_DEFAULTS.category;
-    $("reporter").value = REPORT_DEFAULTS.reporter;
-    refreshHints();
-    openDialog("report-dialog");
+  $("verification-form").addEventListener("submit", event => {
+    event.preventDefault();
+    submit(event.currentTarget, async () => {
+      const { id, name } = await request("/api/demo/verification/confirm", { code: $("verification-code").value });
+      state.catalog.reporters[id] = name;
+      populateReporters();
+      $("verification-dialog").close();
+      tell(name + " can now submit demo reports.");
+    });
   });
   $("report-category").addEventListener("change", refreshHints);
   $("report-form").addEventListener("submit", event => {
     event.preventDefault();
     const form = event.currentTarget;
     submit(form, async () => {
+      const priorRoutes = state.routes;
       const { report } = await request("/api/reports", Object.fromEntries(new FormData(form)));
+      const previousReport = state.reports.find(candidate => candidate.id === report.id);
+      state.reportImpact = null;
       $("report-dialog").close();
       state.reportId = report.id;
       state.markers = true;
@@ -555,6 +664,18 @@ function bindEvents() {
       try {
         await loadReports();
         await loadRoutes();
+        if (report.verified && !previousReport?.verified) {
+          state.reportImpact = {
+            segment: report.segment_name,
+            priorRecommendation: priorRoutes.find(route => route.recommended)?.id,
+            recommended: state.routes.find(route => route.recommended),
+            changes: priorRoutes.flatMap(before => {
+              const after = state.routes.find(route => route.id === before.id);
+              return after && after.score !== before.score ? [{ name: after.name, before: before.score, after: after.score }] : [];
+            }),
+          };
+          renderReportImpact();
+        }
       } catch (error) {
         showError(error);
       }
@@ -566,8 +687,9 @@ function bindEvents() {
   });
   $("time-form").addEventListener("submit", event => {
     event.preventDefault();
+    state.reportImpact = null;
     state.hour = Number($("hour").value);
-    $("scenario-time").textContent = TIMES[state.hour];
+    $("scenario-time").textContent = scenarioTime(state.hour);
     $("time-dialog").close();
     loadRoutes();
   });
@@ -578,6 +700,9 @@ function bindEvents() {
       await request("/api/reset", {});
       $("reset-dialog").close();
       walkRenderKey = "";
+      state.reportImpact = null;
+      delete state.catalog.reporters.demo_student;
+      populateReporters();
       setWalk(null);
       restorePlanner();
       zoom(0);
@@ -593,6 +718,25 @@ function bindEvents() {
   });
 }
 
+function populateReporters() {
+  const reporters = Object.entries(state.catalog.reporters).map(([id, name]) => [id, name + " · verified .edu demo"]);
+  populate($("reporter"), reporters);
+  $("verify-campus").hidden = Boolean(state.catalog.reporters.demo_student);
+}
+
+function showReportForm(segment = REPORT_DEFAULTS.segment, category = REPORT_DEFAULTS.category) {
+  $("report-form").reset();
+  $("report-segment").value = segment;
+  $("report-category").value = category;
+  $("reporter").value = state.catalog.reporters.demo_student ? "demo_student" : REPORT_DEFAULTS.reporter;
+  refreshHints();
+  openDialog("report-dialog");
+}
+
+function scenarioTime(hour) {
+  return TIMES[hour] || (hour % 12 || 12) + ":00 " + (hour < 12 ? "AM" : "PM");
+}
+
 async function start() {
   const [catalog, { walk }] = await Promise.all([request("/api/catalog"), request("/api/walk")]);
   state.catalog = catalog;
@@ -602,7 +746,8 @@ async function start() {
   populate($("destination"), places);
   populate($("contact"), Object.entries(catalog.contacts));
   $("contact").value = "maria";
-  populate($("reporter"), Object.entries(catalog.reporters));
+  populateReporters();
+  populate($("hour"), Array.from({ length: 24 }, (_, hour) => [hour, scenarioTime(hour)]));
   populate($("report-segment"), Object.entries(catalog.segments).map(([id, segment]) => [id, segment.name]).sort((a, b) => a[1].localeCompare(b[1])));
   populate($("report-category"), Object.entries(catalog.categories).map(([id, category]) => [id, category.label]));
   restorePlanner();

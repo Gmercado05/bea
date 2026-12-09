@@ -259,7 +259,7 @@ export class CampusMap {
       placeTag(ctx, destination.name, [destination.x, destination.y], SELECTED, this.scale);
     }
     const alert = model.walk?.alerts.at(-1);
-    if (alert?.kind === "contact") {
+    if (alert?.kind === "contact" && alert.point) {
       const [x, y] = alert.point;
       path(ctx, [[x, y], [x + 14, y - 14]], 2, "#ffd091");
       circle(ctx, x + 14, y - 14, 12, "#ffd091");

@@ -69,8 +69,7 @@ if [ -e "$output" ]; then
 fi
 mv "$app" "$output"
 
-# Finder may attach metadata on the Desktop while signing checks run.
-# Verify the delivered bundle's signed contents through a clean copy.
+# Verify a clean copy because Finder can add metadata.
 verified="$build_root/verified/Bea.app"
 if ! ditto --norsrc --noextattr "$output" "$verified" ||
     ! codesign --verify --deep --strict "$verified"; then

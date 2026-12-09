@@ -45,7 +45,7 @@ class DemoIntegrationTests(unittest.TestCase):
             "reporter": reporter,
         })
 
-    def start_walk(self, mode="flagged"):
+    def start_walk(self, mode="flagged", **settings):
         response = self.client.post("/api/walk", json={
             "origin": self.origin,
             "destination": self.destination,
@@ -53,6 +53,7 @@ class DemoIntegrationTests(unittest.TestCase):
             "mode": mode,
             "contact": "maria",
             "hour": 23,
+            **settings,
         })
         return self.json_response(response, 201)["walk"]
 
@@ -110,6 +111,68 @@ class DemoIntegrationTests(unittest.TestCase):
 
         self.now += 2 * 60 * 60
         self.assertFalse(any(candidate["id"] == report["id"] for candidate in self.reports()))
+
+    def test_verified_outage_changes_the_recommended_route(self):
+        before = self.routes()
+        self.assertEqual(before[0]["name"], "University Avenue")
+        report = self.json_response(self.client.post("/api/reports", json={
+            "segment_id": "university_east",
+            "category": "streetlight_outage",
+            "reporter": "isabel",
+        }), 201)["report"]
+        self.assertTrue(report["verified"])
+        self.assertEqual(report["count"], 3)
+        after = self.routes()
+        self.assertEqual(after[0]["name"], "Library Walk")
+        avenue = next(route for route in after if route["name"] == "University Avenue")
+        self.assertIn("university_east", avenue["flags"])
+        self.assertLess(avenue["score"], before[0]["score"])
+        segment = next(item for item in avenue["segment_conditions"] if item["id"] == "university_east")
+        self.assertEqual(segment["verified_reports"], 1)
+        self.now += 73 * 60 * 60
+        self.assertEqual(self.routes()[0]["name"], "University Avenue")
+
+    def test_school_verification_requires_a_valid_code_and_gates_reporting(self):
+        self.assertNotIn("demo_student", self.json_response(self.client.get("/api/catalog"))["reporters"])
+        self.json_response(self.report_walkway("demo_student"), 400)
+        self.json_response(self.client.post("/api/demo/verification/start", json={"email": "outside@example.org"}), 400)
+        email = self.json_response(self.client.get("/api/catalog"))["demo_student_email"]
+        start = "/api/demo/verification/start"
+        confirm = "/api/demo/verification/confirm"
+        code = self.json_response(self.client.post(start, json={"email": email}))["preview_code"]
+        self.json_response(self.client.post(confirm, json={"code": "wrong"}), 400)
+        self.now += 301
+        self.json_response(self.client.post(confirm, json={"code": code}), 400)
+        code = self.json_response(self.client.post(start, json={"email": email}))["preview_code"]
+        verified = self.json_response(self.client.post(confirm, json={"code": code}))
+        self.assertEqual(verified["id"], "demo_student")
+        self.assertIn("demo_student", self.json_response(self.client.get("/api/catalog"))["reporters"])
+        report = self.json_response(self.report_walkway("demo_student"), 201)["report"]
+        self.assertTrue(report["verified"])
+        self.assertEqual(self.client.post("/api/reset", json={}).status_code, 204)
+        self.json_response(self.report_walkway("demo_student"), 400)
+
+    def test_contact_alert_omits_location_when_sharing_is_off(self):
+        walking = self.start_walk(share_location=False, contact="jordan")
+        self.assertFalse(walking["share_location"])
+        self.assertTrue(walking["upcoming_flag"])
+        self.action("advance")
+        alerted = self.action("advance")["alerts"][0]
+        self.assertEqual(alerted["recipient"], "Jordan")
+        self.assertEqual(alerted["reason"], "missed_check_in")
+        self.assertIsNone(alerted["point"])
+        self.assertIsNone(alerted["location_name"])
+        self.assertEqual(alerted["at"], self.now)
+        self.assertEqual(self.current_walk()["alerts"], [alerted])
+
+    def test_off_campus_destination_returns_a_walkable_route(self):
+        catalog = self.json_response(self.client.get("/api/catalog"))
+        self.assertIn("university_village", catalog["places"])
+        data = self.json_response(self.client.get("/api/routes", query_string={
+            "origin": "science_labs", "destination": "university_village", "hour": 23,
+        }))
+        path = data["routes"][0]["segments"]
+        self.assertEqual(path[-1], "village_approach")
 
     def test_flagged_check_in_can_be_answered(self):
         walking = self.start_walk()

@@ -2,7 +2,7 @@ import AppKit
 import CoreLocation
 import MapKit
 
-/// Native map for location and ordinary walking directions. Demo safety data stays in Flask.
+/// Shows device location and walking directions.
 final class LiveLocationViewController: NSViewController, CLLocationManagerDelegate, MKMapViewDelegate {
     private static let ink = NSColor(srgbRed: 1, green: 0.953, blue: 0.937, alpha: 1)
     private static let coral = NSColor(srgbRed: 1, green: 0.604, blue: 0.525, alpha: 1)
@@ -195,7 +195,7 @@ final class LiveLocationViewController: NSViewController, CLLocationManagerDeleg
         setStatus(message)
     }
 
-    /// Called by the desktop shell when returning to the campus demo.
+    /// Cancel location and route requests when leaving the map.
     func stopRequests() {
         cancelRequests()
         guard isViewLoaded else { return }

@@ -34,7 +34,7 @@ WALK_ACTIONS = {"advance", "step", "okay", "unsafe", "arrive", "end", "emergency
 
 
 class DemoError(ValueError):
-    """A demo input or action the interface can explain to the user."""
+    """An input or action error the interface can display."""
 
 
 class Engine:
@@ -87,7 +87,7 @@ class Engine:
             raise DemoError("There is no demo route between these places.")
 
         fastest = min(routes, key=lambda route: route["minutes"])
-        routes.sort(key=lambda route: (-route["score"], route["minutes"]))
+        routes.sort(key=lambda route: (len(route["flags"]), -route["score"], route["minutes"]))
         routes[0]["recommended"] = True
         fastest["quickest"] = True
         return routes
@@ -115,7 +115,10 @@ class Engine:
             if group["segment_id"] == segment_id and group["category"] == category
         )
 
-    def start_walk(self, origin, destination, route_id, mode="flagged", contact="maria", hour=DEFAULT_HOUR):
+    def start_walk(self, origin, destination, route_id, mode="flagged", contact="maria", hour=DEFAULT_HOUR,
+                   share_location=True):
+        if type(share_location) is not bool:
+            raise DemoError("Choose whether to include your location in the demo alert.")
         if mode not in ("flagged", "timed", "off"):
             raise DemoError("Choose a check-in mode for your walk.")
         if not isinstance(contact, str) or contact not in CONTACTS:
@@ -142,6 +145,7 @@ class Engine:
                 "mode": mode,
                 "contact": contact,
                 "contact_name": CONTACTS[contact],
+                "share_location": share_location,
                 "duration_seconds": sum(round(EDGES[edge_id]["minutes"] * 60) for edge_id in route["segments"]),
                 "started_at": now,
                 "time_offset": 0,
@@ -218,7 +222,7 @@ def _parse_hour(hour):
 
 
 def _candidate_paths(origin, destination):
-    """Yield a bounded set of short, loop-free paths through the campus graph."""
+    """Find short routes without visiting a location twice."""
     neighbors = defaultdict(list)
     for edge_id, edge in EDGES.items():
         neighbors[edge["start"]].append((edge["end"], edge_id))
@@ -282,6 +286,13 @@ def _describe_route(node_ids, edge_ids, minutes, conditions):
         "open_businesses": sum(conditions[edge_id]["open_businesses"] for edge_id in edge_ids),
         "report_count": sum(conditions[edge_id]["report_count"] for edge_id in edge_ids),
         "flags": [edge_id for edge_id in edge_ids if conditions[edge_id]["flagged"]],
+        "segment_conditions": [{
+            "id": edge_id,
+            "score": round(conditions[edge_id]["score"]),
+            "lighting": conditions[edge_id]["lighting"],
+            "open_businesses": conditions[edge_id]["open_businesses"],
+            "verified_reports": conditions[edge_id]["report_count"],
+        } for edge_id in edge_ids],
         "segments": list(edge_ids),
         "path": [[NODES[node_id]["x"], NODES[node_id]["y"]] for node_id in node_ids],
         "recommended": False,
@@ -340,15 +351,15 @@ def _elapsed_seconds(walk, now):
     return min(walk["duration_seconds"], max(0, elapsed))
 
 
-def _position(walk, elapsed):
+def _walk_location(walk, elapsed):
     route = walk["route"]
     for edge_id, start, finish in zip(route["segments"], route["path"], route["path"][1:]):
         seconds = EDGES[edge_id]["minutes"] * 60
         if elapsed < seconds:
             fraction = elapsed / seconds
-            return [round(a + (b - a) * fraction, 2) for a, b in zip(start, finish)]
+            return [round(a + (b - a) * fraction, 2) for a, b in zip(start, finish)], EDGES[edge_id]["name"]
         elapsed -= seconds
-    return route["path"][-1]
+    return route["path"][-1], NODES[walk["destination"]]["name"]
 
 
 def _next_prompt(walk):
@@ -359,16 +370,19 @@ def _next_prompt(walk):
 def _add_alert(walk, kind, reason, elapsed, now):
     recipient = walk["contact_name"] if kind == "contact" else "911"
     messages = {
-        "missed_check_in": f"{recipient} received a demo alert with your walk location after a missed check-in.",
-        "feeling_unsafe": f"{recipient} received a demo alert with your walk location.",
+        "missed_check_in": f"Bea created a demo text to {recipient} after a missed check-in.",
+        "feeling_unsafe": f"Bea created a demo text to {recipient} after you tapped I feel unsafe.",
         "emergency_button": "Bea simulated placing a call to 911.",
     }
+    point, area = _walk_location(walk, elapsed)
+    share_location = kind == "contact" and walk.get("share_location", True)
     walk["alerts"].append({
         "kind": kind,
         "recipient": recipient,
         "reason": reason,
         "message": messages[reason],
-        "point": _position(walk, elapsed),
+        "point": point if share_location else None,
+        "location_name": area if share_location else None,
         "at": now,
     })
 
@@ -408,9 +422,11 @@ def _walk_snapshot(walk, now):
     snapshot.update({
         "elapsed_seconds": int(elapsed),
         "progress": round(elapsed / walk["duration_seconds"], 4),
-        "point": walk["route"]["path"][-1] if walk["status"] == "arrived" else _position(walk, elapsed),
+        "point": _walk_location(walk, elapsed)[0],
         "prompt": None,
         "seconds_until_check_in": None,
+        "upcoming_flag": None,
+        "share_location": walk.get("share_location", True),
     })
     pending = _next_prompt(walk)
     if walk["status"] == "check_in":
@@ -422,4 +438,5 @@ def _walk_snapshot(walk, now):
         }
     elif walk["status"] == "walking" and pending:
         snapshot["seconds_until_check_in"] = max(0, ceil(pending["at"] - elapsed))
+        snapshot["upcoming_flag"] = pending["segment_id"]
     return snapshot

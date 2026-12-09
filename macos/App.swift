@@ -117,6 +117,10 @@ private struct DemoLiveMapState {
     let routeName: String?
     let progress: Double?
     let incidentProgress: Double?
+    let reports: [UCRTrackingViewController.ConditionReport]
+    let flagged: [UCRTrackingViewController.ConditionRange]
+    let selectedReportID: String?
+    let showReports: Bool
 }
 
 final class BeaWindowController: NSWindowController, WKNavigationDelegate {
@@ -202,7 +206,11 @@ final class BeaWindowController: NSWindowController, WKNavigationDelegate {
                 origin: origin, destination: destination, waypoints: waypoints,
                 routeName: selection["routeName"] as? String,
                 progress: fraction(selection["progress"]),
-                incidentProgress: fraction(selection["incidentProgress"])
+                incidentProgress: fraction(selection["incidentProgress"]),
+                reports: conditionReports(selection["reports"]),
+                flagged: conditionRanges(selection["flagged"]),
+                selectedReportID: selection["selectedReportID"] as? String,
+                showReports: selection["showReports"] as? Bool ?? true
             )
             updateLiveRoute()
         default:
@@ -215,11 +223,30 @@ final class BeaWindowController: NSWindowController, WKNavigationDelegate {
         return number
     }
 
+    private func conditionReports(_ value: Any?) -> [UCRTrackingViewController.ConditionReport] {
+        (value as? [[String: Any]] ?? []).compactMap { report in
+            guard let id = report["id"] as? String, let label = report["label"] as? String,
+                  let progress = fraction(report["progress"]),
+                  let verified = report["verified"] as? Bool,
+                  let count = report["count"] as? Int, count > 0 else { return nil }
+            return .init(id: id, label: label, progress: progress, verified: verified, count: count)
+        }
+    }
+
+    private func conditionRanges(_ value: Any?) -> [UCRTrackingViewController.ConditionRange] {
+        (value as? [[String: Any]] ?? []).compactMap { stretch in
+            guard let start = fraction(stretch["start"]), let end = fraction(stretch["end"]), start < end else { return nil }
+            return .init(start: start, end: end)
+        }
+    }
+
     private func updateLiveRoute() {
         guard trackingVisible, let liveRoute else { return }
         tracking.setDemoRoute(start: liveRoute.origin, destination: liveRoute.destination,
                               waypoints: liveRoute.waypoints, name: liveRoute.routeName)
         tracking.setWalkSimulation(progress: liveRoute.progress, incidentProgress: liveRoute.incidentProgress)
+        tracking.setConditionOverlays(reports: liveRoute.reports, flagged: liveRoute.flagged,
+                                      selectedReportID: liveRoute.selectedReportID, showReports: liveRoute.showReports)
     }
 
     private func buildInterface(_ window: NSWindow) {

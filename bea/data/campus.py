@@ -8,6 +8,7 @@ NODES = {
     "lab_corner": {"x": 245, "y": 535, "name": "Science Labs Exit"},
     "west_gate": {"x": 245, "y": 630, "name": "West Campus Gate"},
     "student_commons": {"x": 460, "y": 630, "name": "Student Commons"},
+    "university_village": {"x": 92, "y": 630, "name": "University Village · Off campus"},
     "market": {"x": 710, "y": 630, "name": "University Market"},
     "crest_south_corner": {"x": 805, "y": 630, "name": "University and Canyon Crest"},
     "crest_mall": {"x": 805, "y": 390, "name": "Canyon Crest Crossing"},
@@ -27,6 +28,7 @@ PLACES = (
     "library",
     "student_commons",
     "market",
+    "university_village",
 )
 
 
@@ -45,9 +47,11 @@ def _segment(start, end, name, minutes, lighting, foot_traffic,
     }
 
 
-# Lighting and foot traffic are baseline indices out of 100. A closing hour of
-# zero denotes midnight. All segments allow walking in either direction.
+# Lighting and foot traffic use a scale of 0 to 100.
+# A closing hour of zero means midnight. Paths work in both directions.
 EDGES = {
+    "village_approach": _segment("university_village", "west_gate", "University Village Approach",
+                                  4.0, 77, 73, 2, 22, (168, 630)),
     "lab_exit": _segment("science_labs", "lab_corner", "Science Labs Exit",
                          0.8, 85, 68, 0, 0, (212, 535)),
     "west_gate_approach": _segment("lab_corner", "west_gate", "West Campus Gate",
@@ -95,12 +99,15 @@ REPORTERS = {
     "maria": "Maria",
     "jordan": "Jordan",
     "sam": "Sam",
+    "demo_student": "Taylor",
 }
 
 CONTACTS = {"maria": "Maria", "jordan": "Jordan"}
 
-# Reporter names and notes are fictional. The same templates are re-aged on reset.
+# Reset gives the fictional reports fresh timestamps.
 SEED_REPORTS = (
+    ("university_east", "streetlight_outage", "maria", "Two fixtures beside the avenue are out.", 3),
+    ("university_east", "streetlight_outage", "jordan", "The same stretch was dark after my shift.", 2),
     ("garden_path", "poor_lighting", "maria", "The stretch through the garden is dim.", 4),
     ("garden_path", "poor_lighting", "jordan", "Hard to see the middle of the path.", 3),
     ("garden_path", "poor_lighting", "sam", "Very little light around the bend.", 2),

@@ -7,6 +7,8 @@
   <meta name="description" content="Bea helps you compare after-dark walking routes and stay connected on the way.">
   <title>Bea · Know before you go</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='contact-preview.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='campus-preview.css') }}">
   <link rel="icon" href="{{ url_for('static', filename='bea.svg') }}" type="image/svg+xml">
   <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
@@ -61,6 +63,7 @@
           </div>
 
           <div class="route-heading"><h3>Route options</h3><span id="route-count"></span></div>
+          <p class="field-hint routing-policy">Fewer flagged stretches come first. Scores compare sample conditions along each route.</p>
           <div id="route-options" class="route-options" role="group" aria-label="Select a route"><p class="muted loading">Loading campus routes…</p></div>
           <button class="primary wide" id="walk-setup" type="button" disabled><span class="icon" data-icon="walk" aria-hidden="true"></span> Start walk</button>
         </section>
@@ -71,6 +74,13 @@
           <div class="panel-head"><h2 id="reports-title">Community reports</h2><span class="count-pill" id="report-count"></span></div>
           <p class="muted panel-copy">See what other walkers have shared along campus routes.</p>
           <button id="new-report" class="primary wide" type="button"><span class="icon" data-icon="plus" aria-hidden="true"></span> Report a concern</button>
+          <div class="report-tools">
+            <button id="verify-campus" class="secondary" type="button">Verify demo school email</button>
+            <button id="campus-preview" class="secondary" type="button">Campus view</button>
+          </div>
+          <label class="checkbox-row"><input type="checkbox" id="report-layer" checked> Show report pins</label>
+          <section class="report-impact" id="report-impact" aria-live="polite" hidden></section>
+          <button id="outage-example" class="secondary wide" type="button" hidden>Try the outage verification example</button>
           <div id="report-list" class="report-list" aria-label="Active community reports"></div>
         </section>
       </div>
@@ -112,7 +122,8 @@
       <label class="dialog-field">Check-ins<select id="mode" name="mode"><option value="flagged">In flagged zones</option><option value="timed">Throughout the walk</option><option value="off">Off</option></select></label>
       <p id="mode-hint" class="field-hint"></p>
       <label class="dialog-field">Trusted contact<select id="contact" name="contact"></select></label>
-      <p class="field-hint">A missed check-in or an “I feel unsafe” tap creates a simulated alert.</p>
+      <label class="checkbox-row"><input id="share-location" type="checkbox" checked> Include my last demo location in the alert</label>
+      <p class="field-hint">Only the selected contact appears in the simulated text preview after a missed check-in or an “I feel unsafe” tap.</p>
       <p class="dialog-error error" role="alert" hidden></p>
       <button class="primary wide" type="submit"><span class="icon" data-icon="walk" aria-hidden="true"></span> Begin walk</button>
     </form>
@@ -124,7 +135,7 @@
       <label class="dialog-field">Location<select id="report-segment" name="segment_id" required></select></label>
       <label class="dialog-field">Concern<select id="report-category" name="category" required></select></label>
       <label class="dialog-field">Details <span class="muted">(optional)</span><textarea name="note" rows="3" maxlength="280" placeholder="What should other walkers know?"></textarea></label>
-      <label class="dialog-field">Demo reporter<select id="reporter" name="reporter"></select></label>
+      <label class="dialog-field">Verified demo student<select id="reporter" name="reporter"></select></label>
       <p class="field-hint" id="report-hint"></p>
       <p class="dialog-error error" role="alert" hidden></p>
       <button class="primary wide" type="submit">Submit report</button>
@@ -135,7 +146,7 @@
     <form id="time-form">
       <div class="panel-head"><h2 id="time-title">Demo time</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
       <p class="muted">Compare conditions as businesses close for the night.</p>
-      <label class="dialog-field">Departure time<select id="hour" name="hour"><option value="21">9:00 PM</option><option value="23">11:02 PM</option><option value="1">1:00 AM</option></select></label>
+      <label class="dialog-field">Departure time<select id="hour" name="hour"></select></label>
       <button class="primary wide" type="submit">Update time</button>
     </form>
   </dialog>
@@ -149,12 +160,18 @@
     </form>
   </dialog>
 
-  <dialog id="help-dialog" aria-labelledby="help-title">
-    <form id="help-form">
-      <div class="panel-head"><h2 id="help-title">Emergency assistance</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
-      <p class="muted">Preview a 911 call in this demo.</p>
+  <dialog id="verification-dialog" aria-labelledby="verification-title">
+    <form id="verification-form">
+      <div class="panel-head"><h2 id="verification-title">Verify a demo school email</h2><button type="button" data-close class="icon-button" aria-label="Close"><span class="icon" data-icon="close" aria-hidden="true"></span></button></div>
+      <p class="muted">Use Taylor’s sample .edu account to see how Bea limits reporting to verified students. The code appears in a simulated inbox.</p>
+      <label class="dialog-field">Sample school email<input id="verification-email" type="email" name="email" required maxlength="100"></label>
+      <button id="generate-code" class="secondary wide" type="button">Generate demo code</button>
+      <p id="verification-inbox" class="notice verification-inbox" aria-live="polite" hidden></p>
+      <div id="verification-code-step" hidden>
+        <label class="dialog-field">Verification code<input id="verification-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required disabled></label>
+        <button class="primary wide" type="submit">Verify sample account</button>
+      </div>
       <p class="dialog-error error" role="alert" hidden></p>
-      <button class="primary wide" type="submit">Simulate call</button>
     </form>
   </dialog>
 </body>
